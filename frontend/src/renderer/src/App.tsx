@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { ThemeProvider, createTheme, CssBaseline, Box, Drawer, List, ListItem, ListItemButton, ListItemText, Typography, AppBar, Toolbar } from '@mui/material';
-import GestionTaller from './components/clientes/GestionClientes';
-
+import GestionTaller from './components/Taller/GestionTaller';
+import ListaReparaciones from './components/Facturacion/GestionReparaciones';
+import GestionTecnicos from './components/Tecnicos/GestionTecnicos';
+import GestionHistorial from './components/clientes/GestionHistorial';
 const temaMotos = createTheme({
   palette: {
     background: { default: '#f0f2f5' },
@@ -80,7 +82,16 @@ export default function App() {
                   selected={moduloActual === 'clientes'} 
                   onClick={() => setModuloActual('clientes')}
                 >
-                  <ListItemText primary="👥 Clientes y CRM" />
+                  <ListItemText primary="👥 Clientes y historia." />
+                </ListItemButton>
+              </ListItem>
+
+              <ListItem disablePadding>
+                <ListItemButton 
+                  selected={moduloActual === 'tecnicos'} 
+                  onClick={() => setModuloActual('tecnicos')}
+                >
+                  <ListItemText primary="👨‍🔧 Agregar Técnicos" />
                 </ListItemButton>
               </ListItem>
             </List>
@@ -92,19 +103,18 @@ export default function App() {
           <Toolbar /> {/* Espacio para no chocar con la barra superior */}
           
           {/* Aquí decidimos qué mostrar según el botón seleccionado */}
-          {moduloActual === 'taller' && (
-            <Typography variant="h4">aqui ira el orden de trabajo </Typography>
-          )}
+          {moduloActual === 'taller' && <GestionTaller />}
           
           {moduloActual === 'inventario' && (
             <Typography variant="h4">Aquí irá el módulo de Inventario</Typography>
           )}
           
-          {moduloActual === 'facturacion' && (
-            <Typography variant="h4">Aquí irá el módulo de Facturación</Typography>
-          )}
+          {moduloActual === 'facturacion' && <ListaReparaciones/>}
           
-          {moduloActual === 'clientes' && <GestionTaller />}
+          {moduloActual === 'clientes' && <GestionHistorial />}
+
+          {moduloActual === 'tecnicos' && <GestionTecnicos/>}
+
           
         </Box>
 

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
 
 export async function GET() {
+
 try {
     const client = await pool.connect();
     
@@ -108,23 +109,20 @@ function corsHeaders() {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   };
-}
 
-// Esto responderá con éxito al preflight del navegador
-export async function OPTIONS() {
-  return NextResponse.json({}, { status: 200, headers: corsHeaders() });
 }
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { cliente, moto } = body;
+    const { cliente, moto, reparacion } = body;
 
     const client = await pool.connect();
     
     try {
       await client.query('BEGIN');
 
+      // 1. Cliente (Verificar o insertar)
       let clienteRes = await client.query(
         'SELECT id_cliente FROM clientes WHERE numero_documento = $1',
         [cliente.numero_documento]
@@ -145,6 +143,7 @@ export async function POST(request: Request) {
         clienteId = nuevoCliente.rows[0].id_cliente;
       }
 
+      // 2. Moto (Verificar o insertar)
       let motoRes = await client.query(
         'SELECT id_moto FROM motos WHERE placa = $1',
         [moto.placa]
@@ -162,17 +161,27 @@ export async function POST(request: Request) {
         motoId = nuevaMoto.rows[0].id_moto;
       }
 
+      // 3. Crear la Orden de Reparación básica (Estado por defecto 'Pendiente')
+      const nuevaReparacion = await client.query(
+        `INSERT INTO reparaciones 
+        (id_cliente, id_moto, diagnostico, observaciones, estado) 
+        VALUES ($1, $2, $3, $4, $5) RETURNING id_reparacion`,
+        [
+          clienteId, 
+          motoId, 
+          reparacion.diagnostico, 
+          reparacion.observaciones || '', 
+          'Pendiente'
+        ]
+      );
+
       await client.query('COMMIT');
       client.release();
 
       return NextResponse.json({ 
         success: true, 
-        id_moto: motoId,
-        id_cliente: clienteId
-      }, { 
-        status: 201, 
-        headers: corsHeaders() 
-      });
+        id_reparacion: nuevaReparacion.rows[0].id_reparacion 
+      }, { status: 201 });
 
     } catch (err) {
       await client.query('ROLLBACK');
@@ -181,11 +190,7 @@ export async function POST(request: Request) {
     }
 
   } catch (error) {
-    console.error("Error al registrar en la base de datos:", error);
-    return NextResponse.json(
-      { success: false, error: "Error interno al registrar el ingreso" }, 
-      { status: 500, headers: corsHeaders() }
-    );
+    console.error("Error al registrar orden:", error);
+    return NextResponse.json({ success: false, error: "Error interno al registrar el ingreso" }, { status: 500 });
   }
-}
-
+} 

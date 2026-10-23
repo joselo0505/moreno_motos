@@ -11,12 +11,13 @@ const INICIAL = {
   direccion: '',
   placa: '',
   marca: '',
+  diagnostico: '',
+  observaciones: '',
 }
 
 type Campo = keyof typeof INICIAL
 type Errores = Partial<Record<Campo, string>>
 
-// Largo máximo por campo (se aplica en el input y en handleChange)
 const MAX: Record<Campo, number> = {
   numero_documento: 10,
   nombre: 50,
@@ -26,9 +27,10 @@ const MAX: Record<Campo, number> = {
   direccion: 100,
   placa: 6,
   marca: 30,
+  diagnostico: 500,
+  observaciones: 300,
 }
 
-// Qué caracteres se permiten mientras el usuario escribe
 const soloNumeros = (v: string) => v.replace(/\D/g, '')
 const soloLetras = (v: string) => v.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '')
 
@@ -41,7 +43,6 @@ const LIMPIAR: Partial<Record<Campo, (v: string) => string>> = {
   marca: (v) => v.replace(/[^a-zA-Z0-9\s]/g, ''),
 }
 
-// Reglas al enviar: devuelven el mensaje de error o null si está bien
 const REGLAS: Partial<Record<Campo, (v: string) => string | null>> = {
   numero_documento: (v) => (/^\d{5,10}$/.test(v) ? null : 'Solo números, entre 5 y 10 dígitos'),
   nombre: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 letras'),
@@ -50,13 +51,13 @@ const REGLAS: Partial<Record<Campo, (v: string) => string | null>> = {
   email: (v) => (v === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : 'Correo inválido'),
   placa: (v) => (/^[A-Z]{3}\d{2}[A-Z0-9]$/.test(v) ? null : 'Formato inválido (Ej: ABC12D)'),
   marca: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 caracteres'),
+  diagnostico: (v) => (v.trim().length >= 5 ? null : 'Ingrese un diagnóstico detallado (mín. 5 caracteres)'),
 }
 
 export default function FormularioIngreso() {
   const [datos, setDatos] = useState(INICIAL)
   const [errores, setErrores] = useState<Errores>({})
 
-  // Única función de cambio: filtra, recorta y limpia el error del campo
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target
     const campo = name as Campo
@@ -68,19 +69,18 @@ export default function FormularioIngreso() {
 
   const validarFormulario = () => {
     const nuevos: Errores = {}
-
     for (const campo of Object.keys(REGLAS) as Campo[]) {
-      const mensaje = REGLAS[campo]!(datos[campo])
-      if (mensaje) nuevos[campo] = mensaje
+      if (REGLAS[campo]) {
+        const mensaje = REGLAS[campo]!(datos[campo] as string)
+        if (mensaje) nuevos[campo] = mensaje
+      }
     }
-
     setErrores(nuevos)
     return Object.keys(nuevos).length === 0
   }
 
   const guardarIngresoTaller = async (e: React.FormEvent) => {
     e.preventDefault()
-
     if (!validarFormulario()) return
 
     const datosCompletos = {
@@ -97,7 +97,8 @@ export default function FormularioIngreso() {
         marca: datos.marca.trim(),
       },
       reparacion: {
-        id_tecnico: 1, // Ajustar según selección de técnico
+        diagnostico: datos.diagnostico.trim(),
+        observaciones: datos.observaciones.trim(),
       },
     }
 
@@ -111,7 +112,7 @@ export default function FormularioIngreso() {
       const resultado = await respuesta.json()
 
       if (resultado.success) {
-        alert('¡Ingreso registrado correctamente en la base de datos!')
+        alert(`¡Orden #${resultado.id_reparacion} registrada con éxito!`)
         setDatos(INICIAL)
         setErrores({})
       } else {
@@ -123,8 +124,7 @@ export default function FormularioIngreso() {
     }
   }
 
-  // Props comunes de cada campo, para no repetirlas
-  const campo = (name: Campo) => ({
+  const campoProps = (name: Campo) => ({
     name,
     value: datos[name],
     onChange: handleChange,
@@ -136,56 +136,32 @@ export default function FormularioIngreso() {
   })
 
   return (
-    <Paper elevation={4} sx={{ padding: 4, width: '100%', maxWidth: 750, margin: 'auto' }}>
-      <Typography variant="h6" gutterBottom sx={{ mb: 3, fontWeight: 'bold' }}>
-        Registro de Cliente y Motocicleta
+    <Paper elevation={4} sx={{ padding: 4, width: '100%', maxWidth: 800, margin: 'auto' }}>
+      <Typography variant="h5" gutterBottom sx={{ mb: 3, fontWeight: 'bold', textAlign: 'center' }}>
+        Apertura de Orden de Trabajo (Ingreso Rápido)
       </Typography>
 
       <form onSubmit={guardarIngresoTaller} noValidate>
         <Grid container spacing={3}>
-          {/* Datos del Cliente */}
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField {...campo('numero_documento')} label="Número de Documento (Cédula)" required />
-          </Grid>
+          <Grid size={{ xs: 12 }}><Typography variant="subtitle1" color="primary" sx={{ fontWeight: 'bold' }}>1. Datos del Cliente</Typography></Grid>
+          <Grid size={{ xs: 12, sm: 6 }}><TextField {...campoProps('numero_documento')} label="Cédula" required /></Grid>
+          <Grid size={{ xs: 12, sm: 6 }}><TextField {...campoProps('telefono')} label="Teléfono" required /></Grid>
+          <Grid size={{ xs: 12, sm: 6 }}><TextField {...campoProps('nombre')} label="Nombre" required /></Grid>
+          <Grid size={{ xs: 12, sm: 6 }}><TextField {...campoProps('apellido')} label="Apellido" required /></Grid>
+          <Grid size={{ xs: 12, sm: 6 }}><TextField {...campoProps('email')} label="Correo" type="email" /></Grid>
+          <Grid size={{ xs: 12, sm: 6 }}><TextField {...campoProps('direccion')} label="Dirección" /></Grid>
 
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField {...campo('telefono')} label="Teléfono / Celular" required />
-          </Grid>
+          <Grid size={{ xs: 12 }}><Typography variant="subtitle1" color="primary" sx={{ fontWeight: 'bold', mt: 2 }}>2. Datos de la Motocicleta</Typography></Grid>
+          <Grid size={{ xs: 12, sm: 6 }}><TextField {...campoProps('placa')} label="Placa" required /></Grid>
+          <Grid size={{ xs: 12, sm: 6 }}><TextField {...campoProps('marca')} label="Marca" required /></Grid>
 
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField {...campo('nombre')} label="Nombre" required />
-          </Grid>
+          <Grid size={{ xs: 12 }}><Typography variant="subtitle1" color="primary" sx={{ fontWeight: 'bold', mt: 2 }}>3. Diagnóstico Inicial</Typography></Grid>
+          <Grid size={{ xs: 12, sm: 12 }}><TextField {...campoProps('diagnostico')} label="Daño reportado / Diagnóstico" multiline rows={3} required /></Grid>
+          <Grid size={{ xs: 12, sm: 12 }}><TextField {...campoProps('observaciones')} label="Observaciones" multiline rows={2} /></Grid>
 
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField {...campo('apellido')} label="Apellido" required />
-          </Grid>
-
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField {...campo('email')} label="Correo Electrónico" type="email" />
-          </Grid>
-
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField {...campo('direccion')} label="Dirección" />
-          </Grid>
-
-          {/* Datos de la Moto */}
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField {...campo('placa')} label="Placa de la Moto" required />
-          </Grid>
-
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField
-              {...campo('marca')}
-              label="Marca"
-              placeholder="Ej: Yamaha, AKT, Bajaj"
-              required
-            />
-          </Grid>
-
-          {/* Botón de envío */}
           <Grid size={{ xs: 12 }}>
-            <Button fullWidth type="submit" variant="contained" color="primary" size="large">
-              Guardar y Asociar Moto al Cliente
+            <Button fullWidth type="submit" variant="contained" color="primary" size="large" sx={{ mt: 2 }}>
+              Registrar Ingreso de la Moto
             </Button>
           </Grid>
         </Grid>
