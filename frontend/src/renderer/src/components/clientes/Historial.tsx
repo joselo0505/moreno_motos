@@ -4,7 +4,8 @@ import {
   TableCell, TableContainer, TableHead, TableRow, Chip, 
   Dialog, DialogTitle, DialogContent, DialogActions, Box, Grid
 } from '@mui/material';
-import { API_BASE_URL } from '../../../config/api';
+import { apiFetch, ApiError } from '../../api/client';
+import { Alert, CircularProgress } from '@mui/material';
 
 export default function HistorialReparaciones() {
   const [busqueda, setBusqueda] = useState('');
@@ -12,24 +13,25 @@ export default function HistorialReparaciones() {
   const [ordenSeleccionada, setOrdenSeleccionada] = useState<any>(null);
   const [openModal, setOpenModal] = useState(false);
   const [buscado, setBuscado] = useState(false);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const buscarHistorial = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!busqueda.trim()) return;
 
+    setCargando(true);
+    setError(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/historial?busqueda=${encodeURIComponent(busqueda.trim())}`);
-      const resultado = await res.json();
-
-      if (resultado.success) {
-        setHistorial(resultado.data);
-        setBuscado(true);
-      } else {
-        alert('Error al buscar el historial.');
-      }
-    } catch (error) {
-      console.error(error);
-      alert('Error de conexión con el backend.');
+      const resultado = await apiFetch<{ success: boolean; data: any[] }>(
+        `/api/historial?busqueda=${encodeURIComponent(busqueda.trim())}`
+      );
+      setHistorial(resultado.data || []);
+      setBuscado(true);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo buscar el historial.');
+    } finally {
+      setCargando(false);
     }
   };
 
@@ -44,9 +46,12 @@ export default function HistorialReparaciones() {
         Historial de Reparaciones (Por Cédula o Placa)
       </Typography>
 
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {cargando && <Box sx={{ display: 'flex', justifyContent: 'center', mb: 2 }}><CircularProgress /></Box>}
+
       {/* Formulario de Búsqueda */}
       <form onSubmit={buscarHistorial} noValidate>
-        <Grid container spacing={2} sx={{ mb: 4 }} alignItems="center">
+        <Grid container spacing={2} sx={{ mb: 4, alignItems: 'center' }}>
           <Grid size={{ xs: 12, sm: 9 }}>
             <TextField 
               fullWidth
@@ -72,6 +77,7 @@ export default function HistorialReparaciones() {
               <TableRow>
                 <TableCell><b># Orden</b></TableCell>
                 <TableCell><b>Fecha y Hora Ingreso</b></TableCell>
+                <TableCell><b>Fecha y Hora de Entrega</b></TableCell>
                 <TableCell><b>Placa</b></TableCell>
                 <TableCell><b>Cliente</b></TableCell>
                 <TableCell><b>Estado</b></TableCell>
@@ -92,12 +98,18 @@ export default function HistorialReparaciones() {
                       timeStyle: 'medium' 
                     })}
                   </TableCell>
+                  <TableCell>
+                    
+                    {row.fecha_entrega 
+                      ? new Date(row.fecha_entrega).toLocaleString('es-CO') 
+                      : 'Pendiente'}
+                  </TableCell>
                   <TableCell><b>{row.placa}</b></TableCell>
                   <TableCell>{row.cliente_nombre} {row.cliente_apellido}</TableCell>
                   <TableCell>
                     <Chip 
                       label={row.estado} 
-                      color={row.estado === 'Finalizada' ? 'success' : 'warning'} 
+                      color={row.estado === 'Finalizado' ? 'success' : 'warning'} 
                       size="small" 
                     />
                   </TableCell>
@@ -127,6 +139,7 @@ export default function HistorialReparaciones() {
               <Typography variant="body1"><b>Motocicleta:</b> {ordenSeleccionada.marca} - Placa: <b>{ordenSeleccionada.placa}</b></Typography>
               <Typography variant="body1"><b>Técnico Asignado:</b> {ordenSeleccionada.tecnico_nombre ? `${ordenSeleccionada.tecnico_nombre} ${ordenSeleccionada.tecnico_apellido}` : 'No asignado'}</Typography>
               <Typography variant="body1"><b>Fecha de Ingreso:</b> {new Date(ordenSeleccionada.fecha_ingreso).toLocaleString('es-CO')}</Typography>
+              <Typography variant="body1"><b>Fecha de Entrega:</b> {ordenSeleccionada.fecha_entrega ? new Date(ordenSeleccionada.fecha_entrega).toLocaleString('es-CO') : 'Pendiente'}</Typography>
               <Typography variant="body1"><b>Estado Actual:</b> {ordenSeleccionada.estado}</Typography>
               <Typography variant="body1"><b>Diagnóstico:</b> {ordenSeleccionada.diagnostico}</Typography>
               <Typography variant="body1"><b>Observaciones:</b> {ordenSeleccionada.observaciones || 'Ninguna'}</Typography>

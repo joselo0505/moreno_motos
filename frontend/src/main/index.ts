@@ -1,12 +1,18 @@
-import { app, shell, BrowserWindow } from 'electron'
+import { app, shell, BrowserWindow, screen } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 
 function createWindow(): void {
   // Crear la ventana del navegador.
+  // Tamaño máximo y por defecto ajustado al área de trabajo del escritorio,
+  // para que la ventana no desborde la pantalla ni quede tras la barra de tareas.
+  const { width: anchoMax, height: altoMax } = screen.getPrimaryDisplay().workAreaSize
+
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+    width: Math.min(1200, anchoMax),
+    height: Math.min(800, altoMax),
+    maxWidth: anchoMax,
+    maxHeight: altoMax,
     show: false,
     autoHideMenuBar: true,
     webPreferences: {

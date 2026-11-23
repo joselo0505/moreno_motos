@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { TextField, Button, Grid, Paper, Typography } from '@mui/material'
-import { API_BASE_URL } from '../../../config/api'
+import { TextField, Button, Grid, Paper, Typography, Alert, CircularProgress } from '@mui/material'
+import { apiFetch, ApiError } from '../../api/client'
+import { soloNumeros, soloLetras, documentoValido, telefonoValido } from '../../utils/validaciones'
 
 const INICIAL = {
   numero_documento: '',
@@ -19,8 +20,12 @@ const MAX: Record<Campo, number> = {
   telefono: 10,
 }
 
-const soloNumeros = (v: string) => v.replace(/\D/g, '')
-const soloLetras = (v: string) => v.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '')
+const REGLAS: Partial<Record<Campo, (v: string) => string | null>> = {
+  numero_documento: (v) => (documentoValido(v) ? null : 'Solo números, entre 5 y 10 dígitos'),
+  nombre: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 letras'),
+  apellido: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 letras'),
+  telefono: (v) => (telefonoValido(v) ? null : 'Debe tener exactamente 10 números'),
+}
 
 const LIMPIAR: Partial<Record<Campo, (v: string) => string>> = {
   numero_documento: soloNumeros,
@@ -29,16 +34,12 @@ const LIMPIAR: Partial<Record<Campo, (v: string) => string>> = {
   apellido: soloLetras,
 }
 
-const REGLAS: Partial<Record<Campo, (v: string) => string | null>> = {
-  numero_documento: (v) => (/^\d{5,10}$/.test(v) ? null : 'Solo números, entre 5 y 10 dígitos'),
-  nombre: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 letras'),
-  apellido: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 letras'),
-  telefono: (v) => (/^\d{10}$/.test(v) ? null : 'Debe tener exactamente 10 números'),
-}
-
 export default function FormularioTecnico() {
   const [datos, setDatos] = useState(INICIAL)
   const [errores, setErrores] = useState<Errores>({})
+  const [cargando, setCargando] = useState(false)
+  const [errorServidor, setErrorServidor] = useState<string | null>(null)
+  const [nota, setNota] = useState<string | null>(null)
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target
@@ -46,7 +47,8 @@ export default function FormularioTecnico() {
     const limpio = (LIMPIAR[campo]?.(value) ?? value).slice(0, MAX[campo])
 
     setDatos((prev) => ({ ...prev, [campo]: limpio }))
-    setErrores((prev) => ({ ...prev, [campo]: undefined }))
+    const mensaje = REGLAS[campo]?.(limpio) ?? null
+    setErrores((prev) => ({ ...prev, [campo]: mensaje ?? undefined }))
   }
 
   const validarFormulario = () => {
@@ -65,10 +67,12 @@ export default function FormularioTecnico() {
     e.preventDefault()
     if (!validarFormulario()) return
 
+    setErrorServidor(null)
+    setNota(null)
+    setCargando(true)
     try {
-      const respuesta = await fetch(`${API_BASE_URL}/api/tecnicos`, { 
+      const resultado = await apiFetch<{ success: boolean; id_tecnico: number }>('/api/tecnicos', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           numero_documento: datos.numero_documento,
           nombre: datos.nombre.trim(),
@@ -77,18 +81,13 @@ export default function FormularioTecnico() {
         }),
       })
 
-      const resultado = await respuesta.json()
-
-      if (resultado.success) {
-        alert(`¡Técnico registrado con éxito (ID: #${resultado.id_tecnico})!`)
-        setDatos(INICIAL)
-        setErrores({})
-      } else {
-        alert(resultado.error || 'Error al registrar el técnico.')
-      }
+      setNota(`¡Técnico registrado con éxito (ID: #${resultado.id_tecnico})!`)
+      setDatos(INICIAL)
+      setErrores({})
     } catch (error) {
-      alert('No se pudo conectar con el servidor backend.')
-      console.error(error)
+      setErrorServidor(error instanceof ApiError ? error.message : 'No se pudo conectar con el servidor backend.')
+    } finally {
+      setCargando(false)
     }
   }
 
@@ -102,6 +101,11 @@ export default function FormularioTecnico() {
     variant: 'outlined' as const,
     slotProps: { htmlInput: { maxLength: MAX[name] } },
   })
+
+  const camposObligatorios: Campo[] = ['numero_documento', 'nombre', 'apellido', 'telefono']
+  const hayErrores = Object.values(errores).some((m) => m != null && m !== '')
+  const faltanObligatorios = camposObligatorios.some((c) => !datos[c].trim())
+  const botonDeshabilitado = cargando || hayErrores || faltanObligatorios
 
   return (
     <Paper elevation={4} sx={{ padding: 4, width: '100%', maxWidth: 750, margin: 'auto' }}>
@@ -128,9 +132,21 @@ export default function FormularioTecnico() {
             <TextField {...campoProps('apellido')} label="Apellido" required />
           </Grid>
 
+          {nota && (
+            <Grid size={{ xs: 12 }}>
+              <Alert severity="success">{nota}</Alert>
+            </Grid>
+          )}
+
+          {errorServidor && (
+            <Grid size={{ xs: 12 }}>
+              <Alert severity="error">{errorServidor}</Alert>
+            </Grid>
+          )}
+
           <Grid size={{ xs: 12 }}>
-            <Button fullWidth type="submit" variant="contained" color="primary" size="large" sx={{ mt: 2 }}>
-              Guardar Técnico en el Sistema
+            <Button fullWidth type="submit" variant="contained" color="primary" size="large" sx={{ mt: 2 }} disabled={botonDeshabilitado}>
+              {cargando ? <CircularProgress size={24} color="inherit" /> : 'Guardar Técnico en el Sistema'}
             </Button>
           </Grid>
 

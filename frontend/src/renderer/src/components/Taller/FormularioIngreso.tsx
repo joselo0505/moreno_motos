@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { TextField, Button, Grid, Paper, Typography } from '@mui/material'
-import { API_BASE_URL } from '../../../config/api'
+import { TextField, Button, Grid, Paper, Typography, Alert, CircularProgress } from '@mui/material'
+import { apiFetch, ApiError } from '../../api/client'
+import { soloNumeros, soloLetras, soloAlfanumerico, normalizarPlaca, emailValido, placaValida, documentoValido, telefonoValido } from '../../utils/validaciones'
 
 const INICIAL = {
   numero_documento: '',
@@ -31,32 +32,33 @@ const MAX: Record<Campo, number> = {
   observaciones: 300,
 }
 
-const soloNumeros = (v: string) => v.replace(/\D/g, '')
-const soloLetras = (v: string) => v.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, '')
+const REGLAS: Partial<Record<Campo, (v: string) => string | null>> = {
+  numero_documento: (v) => (documentoValido(v) ? null : 'Solo números, entre 5 y 10 dígitos'),
+  nombre: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 letras'),
+  apellido: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 letras'),
+  telefono: (v) => (telefonoValido(v) ? null : 'Debe tener exactamente 10 números'),
+  email: (v) => (v === '' || emailValido(v) ? null : 'Correo inválido'),
+  placa: (v) => (placaValida(v) ? null : 'Formato inválido (Ej: ABC12D)'),
+  marca: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 caracteres'),
+  diagnostico: (v) => (v.trim().length >= 5 ? null : 'Ingrese un diagnóstico detallado (mín. 5 caracteres)'),
+}
 
+// Filtrado de entrada por tipo de campo (bloquea caracteres inválidos al escribir o pegar).
 const LIMPIAR: Partial<Record<Campo, (v: string) => string>> = {
   numero_documento: soloNumeros,
   telefono: soloNumeros,
   nombre: soloLetras,
   apellido: soloLetras,
-  placa: (v) => v.replace(/[^a-zA-Z0-9]/g, '').toUpperCase(),
-  marca: (v) => v.replace(/[^a-zA-Z0-9\s]/g, ''),
-}
-
-const REGLAS: Partial<Record<Campo, (v: string) => string | null>> = {
-  numero_documento: (v) => (/^\d{5,10}$/.test(v) ? null : 'Solo números, entre 5 y 10 dígitos'),
-  nombre: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 letras'),
-  apellido: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 letras'),
-  telefono: (v) => (/^\d{10}$/.test(v) ? null : 'Debe tener exactamente 10 números'),
-  email: (v) => (v === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : 'Correo inválido'),
-  placa: (v) => (/^[A-Z]{3}\d{2}[A-Z0-9]$/.test(v) ? null : 'Formato inválido (Ej: ABC12D)'),
-  marca: (v) => (v.trim().length >= 2 ? null : 'Mínimo 2 caracteres'),
-  diagnostico: (v) => (v.trim().length >= 5 ? null : 'Ingrese un diagnóstico detallado (mín. 5 caracteres)'),
+  placa: normalizarPlaca,
+  marca: soloAlfanumerico,
 }
 
 export default function FormularioIngreso() {
   const [datos, setDatos] = useState(INICIAL)
   const [errores, setErrores] = useState<Errores>({})
+  const [cargando, setCargando] = useState(false)
+  const [errorServidor, setErrorServidor] = useState<string | null>(null)
+  const [nota, setNota] = useState<string | null>(null)
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target
@@ -64,7 +66,8 @@ export default function FormularioIngreso() {
     const limpio = (LIMPIAR[campo]?.(value) ?? value).slice(0, MAX[campo])
 
     setDatos((prev) => ({ ...prev, [campo]: limpio }))
-    setErrores((prev) => ({ ...prev, [campo]: undefined }))
+    const mensaje = REGLAS[campo]?.(limpio) ?? null
+    setErrores((prev) => ({ ...prev, [campo]: mensaje ?? undefined }))
   }
 
   const validarFormulario = () => {
@@ -102,25 +105,22 @@ export default function FormularioIngreso() {
       },
     }
 
+    setErrorServidor(null)
+    setNota(null)
+    setCargando(true)
     try {
-      const respuesta = await fetch(`${API_BASE_URL}/api/ordenes`, { 
+      const resultado = await apiFetch<{ success: boolean; id_reparacion: number }>('/api/ordenes', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(datosCompletos),
       })
 
-      const resultado = await respuesta.json()
-
-      if (resultado.success) {
-        alert(`¡Orden #${resultado.id_reparacion} registrada con éxito!`)
-        setDatos(INICIAL)
-        setErrores({})
-      } else {
-        alert('Error al registrar en la base de datos.')
-      }
+      setNota(`¡Orden #${resultado.id_reparacion} registrada con éxito!`)
+      setDatos(INICIAL)
+      setErrores({})
     } catch (error) {
-      alert('No se pudo conectar con el servidor backend.')
-      console.error(error)
+      setErrorServidor(error instanceof ApiError ? error.message : 'No se pudo conectar con el servidor backend.')
+    } finally {
+      setCargando(false)
     }
   }
 
@@ -134,6 +134,11 @@ export default function FormularioIngreso() {
     variant: 'outlined' as const,
     slotProps: { htmlInput: { maxLength: MAX[name] } },
   })
+
+  const camposObligatorios: Campo[] = ['numero_documento', 'nombre', 'apellido', 'telefono', 'placa', 'marca', 'diagnostico']
+  const hayErrores = Object.values(errores).some((m) => m != null && m !== '')
+  const faltanObligatorios = camposObligatorios.some((c) => !datos[c].trim())
+  const botonDeshabilitado = cargando || hayErrores || faltanObligatorios
 
   return (
     <Paper elevation={4} sx={{ padding: 4, width: '100%', maxWidth: 800, margin: 'auto' }}>
@@ -159,9 +164,21 @@ export default function FormularioIngreso() {
           <Grid size={{ xs: 12, sm: 12 }}><TextField {...campoProps('diagnostico')} label="Daño reportado / Diagnóstico" multiline rows={3} required /></Grid>
           <Grid size={{ xs: 12, sm: 12 }}><TextField {...campoProps('observaciones')} label="Observaciones" multiline rows={2} /></Grid>
 
+          {nota && (
+            <Grid size={{ xs: 12 }}>
+              <Alert severity="success">{nota}</Alert>
+            </Grid>
+          )}
+
+          {errorServidor && (
+            <Grid size={{ xs: 12 }}>
+              <Alert severity="error">{errorServidor}</Alert>
+            </Grid>
+          )}
+
           <Grid size={{ xs: 12 }}>
-            <Button fullWidth type="submit" variant="contained" color="primary" size="large" sx={{ mt: 2 }}>
-              Registrar Ingreso de la Moto
+            <Button fullWidth type="submit" variant="contained" color="primary" size="large" sx={{ mt: 2 }} disabled={botonDeshabilitado}>
+              {cargando ? <CircularProgress size={24} color="inherit" /> : 'Registrar Ingreso de la Moto'}
             </Button>
           </Grid>
         </Grid>

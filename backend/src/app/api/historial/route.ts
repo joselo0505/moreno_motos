@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
+import { requireAuth } from '@/lib/auth';
 
 function corsHeaders() {
   return {
@@ -14,6 +15,9 @@ export async function OPTIONS() {
 }
 
 export async function GET(request: Request) {
+  const auth = await requireAuth(request);
+  if (auth instanceof NextResponse) return auth;
+
   const { searchParams } = new URL(request.url);
   const termino = searchParams.get('busqueda') || '';
 
@@ -22,6 +26,7 @@ export async function GET(request: Request) {
       SELECT 
         r.id_reparacion,
         r.fecha_ingreso,
+        r.fecha_entrega,
         r.estado,
         r.diagnostico,
         r.observaciones,

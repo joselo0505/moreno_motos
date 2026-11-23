@@ -1,0 +1,168 @@
+# .clinerules — Sistema Taller de Motos (Moreno Motos Herramientas SAS)
+
+Eres un asistente de desarrollo para el sistema de gestión de inventario, servicio técnico, facturación y clientes de Moreno Motos Herramientas SAS. Sigue estas reglas en todo momento. Responde en español. Los identificadores de código (variables, tablas, columnas, rutas) siguen en español, como en el proyecto existente.
+
+## 1. Contexto del negocio
+
+- Dos locales sincronizados en una sola plataforma centralizada:
+  - Local de repuestos y accesorios (inventario, ventas).
+  - Local de servicio técnico y mantenimiento (órdenes de trabajo, prefacturas).
+- Objetivos: trazabilidad, control de stock exacto, cero rechazos al enviar comprobantes a Aliaddo.
+- Facturación electrónica mediante la API de Aliaddo (REST, HTTPS, POST, JSON, Bearer Token).
+- Un fallo en el sistema afecta ventas, inventario, servicios y facturación. Trata cada cambio con cuidado.
+
+## 2. Stack tecnológico real (fuente de verdad: el código)
+
+Prevalece lo que existe en el código sobre lo que dice el ERS. Hay discrepancias conocidas (ver sección 9).
+
+- Backend: Next.js (App Router) con API Routes en TypeScript, en `backend/src/app/api/<recurso>/route.ts`.
+- Acceso a datos: `pool` de `pg` importado desde `@/lib/db`.
+- Frontend: React + TypeScript con Material UI (`@mui/material`), en `frontend/src/`.
+- Escritorio: Electron (según el manual de configuración).
+- Base de datos: PostgreSQL 15. Base local: `taller_motos`.
+- Control de versiones: Git y GitHub.
+
+No agregues dependencias nuevas sin preguntarme primero. No inventes librerías que no estén en el proyecto.
+
+## 3. Estructura y convenciones de código
+
+### Backend (API Routes)
+- Un archivo `route.ts` por recurso: `actividades`, `historial`, `ordenes`, `reparaciones`, `reparaciones/[id]`, `repuestos`, `tecnicos`, `tecnicos/[id]`.
+- Usa `NextResponse.json(...)` para responder.
+- En rutas dinámicas, los parámetros son asíncronos: `{ params }: { params: Promise<{ id: string }> }` y se usa `await params`.
+- Incluye la función `corsHeaders()` y exporta `OPTIONS` en cada ruta que sea consumida desde el frontend.
+- Usa `export const dynamic = 'force-dynamic'` en rutas que devuelven listas, para evitar caché.
+- Siempre usa consultas parametrizadas (`$1`, `$2`...). Nunca concatenes valores en el SQL.
+- Para operaciones que modifican varias tablas o inventario, usa transacción explícita:
+  ```
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // ... operaciones ...
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+  ```
+  Usa siempre `finally` para liberar el cliente. No dejes conexiones abiertas en ningún camino de error.
+- Convierte los valores `NUMERIC` con `parseFloat` antes de sumar.
+- Registra errores con `console.error` y responde con un mensaje genérico al cliente. No expongas detalles internos de la base de datos.
+
+### Frontend
+- Componentes organizados por módulo: `Taller/`, `Facturacion/`, `Tecnicos/`, `clientes/`.
+- Navegación principal en `App.tsx` con un menú lateral (Drawer) y un estado `moduloActual`.
+- Tema global con `createTheme` (primary `#4446e1`, fondo `#f0f2f5`).
+- Comentarios en español y explicativos, como los que ya usa el proyecto.
+
+## 4. Modelo de datos (tablas y relaciones)
+
+Crea o modifica tablas respetando el orden de dependencias por llaves foráneas.
+
+- `clientes`: id_cliente (PK), tipo_documento, numero_documento (UNIQUE), nombre, apellido, telefono, email, direccion, fecha_registro.
+- `motos`: id_moto (PK), id_cliente (FK, ON DELETE CASCADE), placa (UNIQUE), marca, fecha_registro. Un cliente puede tener varias motos.
+- `tecnicos`: id_tecnico (PK), numero_documento (UNIQUE), nombre, apellido, telefono, especialidad, estado (BOOLEAN).
+- `actividades`: id_actividad (PK), nombre_actividad, descripcion, precio_base. Es el catálogo de servicios o mano de obra.
+- `repuestos`: id_repuesto (PK), codigo_oem, sku (UNIQUE), nombre, precio_venta, stock_actual (INT, no negativo en la lógica de negocio).
+- `reparaciones`: id_reparacion (PK), id_cliente (FK), id_moto (FK), id_tecnico (FK), kilometraje, fecha_ingreso, fecha_entrega, diagnostico, observaciones, estado (default 'Pendiente'), total_mano_obra, total_repuestos, total_pagar.
+- `reparacion_actividades`: tabla intermedia (id_reparacion, id_actividad, precio_cobrado, observaciones). ON DELETE CASCADE desde reparaciones.
+- `reparacion_repuestos`: tabla intermedia (id_reparacion, id_repuesto, cantidad, precio_unitario, subtotal GENERATED = cantidad * precio_unitario). ON DELETE CASCADE desde reparaciones.
+
+Tablas pendientes según el ERS (no implementadas aún, confirmar antes de crearlas): prefacturas, pagos, movimientos de inventario, facturas electrónicas (con CUFE y estado), usuarios y roles, auditoría.
+
+## 5. Reglas de negocio (no las rompas)
+
+Estas reglas vienen del ERS (RN-001 a RN-025). Si una tarea las contradice, avísame antes de implementarla.
+
+### Clientes y vehículos
+- RN-001: El número de documento de cliente es único. Si ya existe, actualiza sus datos en lugar de duplicarlo.
+- RN-002: La placa es única. No registres una moto con placa existente.
+- RN-003: Toda moto pertenece a un cliente existente.
+- RN-004: El historial se consulta por placa o documento sin modificar registros históricos.
+
+### Inventario
+- RN-005: El SKU es único.
+- RN-007 y RN-014: No permitas que una salida o consumo supere `stock_actual`. Valida antes de descontar. Actualmente esta validación NO existe en el código (ver sección 9).
+- RN-008: Al consumir repuestos, descuenta stock una sola vez por operación. Nunca descuentes dos veces el mismo consumo.
+- RN-009: Genera alerta cuando `stock_actual <= stock_minimo`.
+- RN-010: Todo movimiento de inventario (entrada, salida o ajuste) guarda producto, tipo, cantidad, fecha y motivo.
+
+### Taller
+- RN-011: Toda orden tiene ID único, cliente y moto previamente registrados, y nace en estado `Pendiente`.
+- RN-012: El técnico asignado debe existir. La orden puede crearse sin técnico.
+- RN-013: Cada actividad lleva técnico responsable y precio aplicado.
+- RN-015: `total_pagar` = total mano de obra + total repuestos. Recalcula desde los registros, no confíes en valores enviados por el cliente.
+- RN-016: Pasar a finalizado exige que la orden esté pagada.
+
+Estados válidos de la orden de trabajo: `Pendiente`, `En Proceso`, `Finalizado`.
+
+### Facturación
+- RN-017: La prefactura solo incluye servicios y repuestos de la operación.
+- RN-018: El valor facturado cuadra con los conceptos, impuestos y descuentos.
+- RN-019: Cada pago se asocia a una factura y calcula saldo pendiente. Estados de pago: pendiente, parcial, pagado.
+- RN-020: Valida la información antes de enviarla a Aliaddo y registra la respuesta de aceptación o rechazo.
+- RN-021: Guarda el CUFE cuando Aliaddo lo devuelva.
+- RN-022: Estado de la orden, estado de emisión de la factura y estado de pago son independientes. No los mezcles en un solo campo.
+
+### Acceso y auditoría
+- RN-023: Cada acción se valida contra el rol del usuario (Técnico de taller, Supervisor, Administrador, Cajero).
+- RN-025: Conserva trazabilidad de inventario, órdenes, repuestos, facturación y pagos.
+
+## 6. Flujo de ejecución típico (referencia)
+
+Componente React (MUI) → `fetch` a `/api/<recurso>` → Route Handler (`route.ts`) → validación de datos → `pool.connect()` → `BEGIN` → consultas parametrizadas → `COMMIT` o `ROLLBACK` → `NextResponse.json` → el componente actualiza el estado.
+
+Al crear o editar una orden de trabajo, el flujo cruza clientes, motos, reparaciones, actividades, repuestos y el inventario. Esto siempre debe ir dentro de una misma transacción.
+
+## 7. Seguridad (obligatorio)
+
+- Nunca escribas contraseñas, tokens ni credenciales en el código o en archivos versionados. Usa variables de entorno (`process.env.DB_PASSWORD`, `process.env.ALIADDO_TOKEN`, etc.) y un archivo `.env` ignorado por Git.
+- Si encuentras una contraseña hardcodeada, márcala y propón moverla a variables de entorno.
+- Todas las rutas deben validar autenticación y rol cuando el módulo de usuarios exista. No dejes endpoints sensibles sin protección.
+- CORS: actualmente usa `Access-Control-Allow-Origin: '*'`. No lo extiendas a nuevas rutas sin consultarme. Lo ideal es restringirlo al origen de la aplicación.
+- Los tokens de Aliaddo van en el header `Authorization: Bearer <token>`, nunca en la URL.
+- Usa cifrado y HTTPS. Los respaldos deben ser diarios en la nube (AWS S3 según el ERS).
+
+## 8. Git y flujo de trabajo
+
+- Antes de programar: `git pull`.
+- Al terminar una tarea: `git add .`, `git commit -m "Descripción clara"`, `git push`.
+- Mensajes de commit en español, claros y concisos.
+- Nunca trabajes directamente sobre `main`/`master` si yo no lo pido. Propón una rama por funcionalidad.
+
+## 9. Problemas conocidos en el código actual
+
+Corrígelos solo cuando la tarea lo requiera o cuando yo lo pida. Si los tocas, explícalo.
+
+1. En `reparaciones/[id]/route.ts` (PUT), el UPDATE usa columnas `costo_mano_obra` y `costo_repuesto`, pero la tabla define `total_mano_obra` y `total_repuestos`. Verifica el esquema real antes de tocar esa consulta.
+2. Al re-editar una orden, el PUT borra `reparacion_repuestos` pero NO devuelve el stock previo. Esto descuenta inventario dos veces (viola RN-008). Corrige devolviendo las cantidades antes de borrar.
+3. No hay validación de stock suficiente antes de descontar (viola RN-007 y RN-014). El stock puede quedar negativo.
+4. El PUT usa `estado = 'Finalizada'`, pero el ERS define `Finalizado`. Unifica el valor en una sola constante.
+5. El PUT hace `ROLLBACK` en el catch sin protección si `BEGIN` no se ejecutó, y `client.release()` no está en `finally`. Usa el patrón de la sección 3.
+6. El `POST` de `ordenes` actualiza los datos del cliente cada vez que se crea una orden. Confirma con el negocio si esa es la regla deseada.
+7. En `frontend/src/App.tsx` hay un carácter suelto (`3`) después de `export default function App() {`. Elimínalo al tocar ese archivo.
+8. `lib/db.ts` no está en el zip. Si necesitas modificarlo, pídeme el archivo primero.
+
+## 10. Pendientes del ERS (no asumir)
+
+- Número máximo de usuarios simultáneos: sin definir.
+- Especificaciones mínimas de hardware: sin definir.
+- Mecanismo exacto de integración con Aliaddo (endpoints, formato): pendiente de confirmar con la documentación de Aliaddo.
+- Si algo de esto es necesario para una tarea, pregúntame antes de decidir.
+
+## 11. Cómo debes responder cuando generes o corrijas código
+
+Antes de cada bloque de código incluye una sección titulada **ADN del Código** con:
+
+- **Arquitectura:** patrón usado (por ejemplo: API Routes por recurso, capas, modular por módulo de negocio).
+- **Lógica de negocio:** por qué se tomó la decisión técnica, con referencia a la regla (RN-xxx) cuando aplique.
+- **Flujo de ejecución:** el camino del dato desde la entrada hasta la salida.
+- **Dependencias críticas:** qué partes dependen de otras para no romperse (tablas, transacciones, `lib/db`, contratos de respuesta con el frontend).
+
+Reglas de estilo al escribir código:
+- Código completo y listo para pegar, sin placeholders como `// ... resto del código` salvo que yo lo pida.
+- Explica en pocas líneas qué cambió y por qué.
+- Si una tarea contradice una regla de negocio o la seguridad, dilo antes de programar.
+- No modifiques archivos que no tengan relación con la tarea.

@@ -1,0 +1,7 @@
+vendor/
+node_modules/
+.git/
+*.sql
+*.log
+config/database.php
+.env

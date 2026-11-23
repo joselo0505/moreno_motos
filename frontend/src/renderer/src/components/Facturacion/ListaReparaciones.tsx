@@ -5,7 +5,8 @@ import {
   DialogContent, DialogActions, FormControl, InputLabel, 
   Select, MenuItem, TextField, Autocomplete, Box, Divider 
 } from '@mui/material';
-import { API_BASE_URL } from '../../../config/api';
+import { apiFetch, ApiError } from '../../api/client';
+import { Alert, CircularProgress } from '@mui/material';
 
 export default function ReparacionesActivas() {
   const [reparaciones, setReparaciones] = useState<any[]>([]);
@@ -21,34 +22,38 @@ export default function ReparacionesActivas() {
   const [idTecnico, setIdTecnico] = useState('');
   const [actividadesSeleccionadas, setActividadesSeleccionadas] = useState<any[]>([]);
   const [repuestosSeleccionados, setRepuestosSeleccionados] = useState<any[]>([]);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [nota, setNota] = useState<string | null>(null);
 
   useEffect(() => {
     cargarReparaciones();
     
-    fetch(`${API_BASE_URL}/api/tecnicos`)
-      .then(res => res.json())
-      .then(data => setTecnicos(Array.isArray(data) ? data : data.data || []))
-      .catch(err => console.error("Error técnicos:", err));
+    apiFetch<{ success: boolean; data: any[] }>('/api/tecnicos')
+      .then((data) => setTecnicos(data.data || []))
+      .catch(() => setError('No se pudieron cargar los técnicos.'));
 
-    fetch(`${API_BASE_URL}/api/actividades`)
-      .then(res => res.json())
-      .then(data => setActividades(Array.isArray(data) ? data : data.data || []))
-      .catch(err => console.error("Error actividades:", err));
+    apiFetch<any[]>('/api/actividades')
+      .then((data) => setActividades(data || []))
+      .catch(() => setError('No se pudieron cargar las actividades.'));
 
-    fetch(`${API_BASE_URL}/api/repuestos`)
-      .then(res => res.json())
-      .then(data => setRepuestos(Array.isArray(data) ? data : data.data || []))
-      .catch(err => console.error("Error repuestos:", err));
+    apiFetch<any[]>('/api/repuestos')
+      .then((data) => setRepuestos(data || []))
+      .catch(() => setError('No se pudieron cargar los repuestos.'));
   
   }, []);
 
-  const cargarReparaciones = () => {
-    fetch(`${API_BASE_URL}/api/reparaciones`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success) setReparaciones(data.data);
-      })
-      .catch(err => console.error("Error cargando reparaciones:", err));
+  const cargarReparaciones = async () => {
+    setCargando(true);
+    setError(null);
+    try {
+      const data = await apiFetch<{ success: boolean; data: any[] }>('/api/reparaciones');
+      setReparaciones(data.data || []);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudieron cargar las reparaciones.');
+    } finally {
+      setCargando(false);
+    }
   };
 
   const abrirDetalle = (orden: any) => {
@@ -66,36 +71,51 @@ export default function ReparacionesActivas() {
 
   const guardarDetallesOrden = async () => {
     if (!idTecnico) {
-      alert('Por favor asigna un técnico a la orden.');
+      setError('Por favor asigna un técnico a la orden.');
       return;
     }
 
+    setNota(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/reparaciones/${ordenSeleccionada.id_reparacion}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id_tecnico: Number(idTecnico),
-          // Extraemos solo los IDs que espera tu backend
-          actividades_ids: actividadesSeleccionadas.map(a => a.id_actividad),
-          repuestos_seleccionados: repuestosSeleccionados.map(r => ({
-            id_repuesto: r.id_repuesto,
-            cantidad: 1
-          })),
-        }),
-      });
+      const resultado = await apiFetch<{ success: boolean; totalPagar: number }>(
+        `/api/reparaciones/${ordenSeleccionada.id_reparacion}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            id_tecnico: Number(idTecnico),
+            // Extraemos solo los IDs que espera tu backend
+            actividades_ids: actividadesSeleccionadas.map(a => a.id_actividad),
+            repuestos_seleccionados: repuestosSeleccionados.map(r => ({
+              id_repuesto: r.id_repuesto,
+              cantidad: 1
+            })),
+          }),
+        }
+      );
+      setNota(`¡Orden #${ordenSeleccionada.id_reparacion} actualizada! Total: $${resultado.totalPagar}`);
+      setOpenModal(false);
+      cargarReparaciones();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo actualizar la orden.');
+    }
+  };
 
-      const resultado = await res.json();
-      if (resultado.success) {
-        alert(`¡Orden #${ordenSeleccionada.id_reparacion} actualizada! Total: $${resultado.totalPagar}`);
-        setOpenModal(false);
-        cargarReparaciones();
+  const crearPrefactura = async () => {
+    if (!ordenSeleccionada) return;
+    setError(null);
+    setNota(null);
+    try {
+      await apiFetch('/api/prefacturas', {
+        method: 'POST',
+        body: JSON.stringify({ id_reparacion: ordenSeleccionada.id_reparacion }),
+      });
+      setNota('Prefactura creada correctamente.');
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 400 || err.status === 409)) {
+        setNota('La reparación ya tiene prefactura');
       } else {
-        alert('Error al actualizar la orden en la base de datos.');
+        setError(err instanceof ApiError ? err.message : 'No se pudo crear la prefactura.');
       }
-    } catch (error) {
-      console.error(error);
-      alert('Error de conexión con el backend.');
     }
   };
 
@@ -104,6 +124,14 @@ export default function ReparacionesActivas() {
       <Typography variant="h5" gutterBottom sx={{ fontWeight: 'bold', mb: 3, textAlign: 'center' }}>
         Reparaciones Activas (Selecciona una para gestionar)
       </Typography>
+
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {nota && <Alert severity="info" sx={{ mb: 2 }}>{nota}</Alert>}
+      {cargando && (
+        <Box sx={{ display: 'flex', justifyContent: 'center', mb: 2 }}>
+          <CircularProgress />
+        </Box>
+      )}
       
       <TableContainer>
         <Table>
@@ -236,6 +264,9 @@ export default function ReparacionesActivas() {
         </DialogContent>
 
         <DialogActions sx={{ p: 2 }}>
+          <Button onClick={crearPrefactura} color="secondary">
+            Crear prefactura
+          </Button>
           <Button onClick={() => setOpenModal(false)} color="inherit">
             Cancelar
           </Button>

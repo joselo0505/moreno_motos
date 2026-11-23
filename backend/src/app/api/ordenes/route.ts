@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
+import { ROLES, requireAuth } from '@/lib/auth';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const auth = await requireAuth(request, [ROLES.ADMIN]);
+  if (auth instanceof NextResponse) return auth;
 
 try {
     const client = await pool.connect();
@@ -113,6 +116,9 @@ function corsHeaders() {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAuth(request, [ROLES.TECNICO, ROLES.SUPERVISOR, ROLES.ADMIN]);
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const body = await request.json();
     const { cliente, moto, reparacion } = body;
