@@ -8,7 +8,7 @@ Sistema de gestión integral para taller de motos: **inventario**, **servicio t�
   - **Local de repuestos y accesorios** → inventario y ventas.
   - **Local de servicio técnico** → órdenes de trabajo, prefacturas y facturación.
 - Objetivos: trazabilidad total, control de stock exacto y cero rechazos al enviar comprobantes a **Aliaddo**.
-- Facturación electrónica mediante la API de Aliaddo (⚠️ integración pendiente, ver sección más abajo).
+- Facturación electrónica mediante la API de Aliaddo (integración pendiente, ver sección más abajo).
 
 ## Stack tecnológico
 
@@ -155,7 +155,7 @@ Luego inicia sesión con **`admin` / `admin123`**.
 
 ## Facturación electrónica (Aliaddo)
 
-⚠️ **Pendiente de integrar.** El endpoint y el formato exactos de Aliaddo están por confirmar.
+**Pendiente de integrar.** El endpoint y el formato exactos de Aliaddo están por confirmar.
 
 - El helper `backend/src/lib/aliaddo.ts` está marcado como TODO.
 - Al emitir una factura, el backend la crea en estado `Pendiente` y responde `aliaddo_pendiente: true`; el frontend muestra la nota "Integración con Aliaddo pendiente de configuración".
